@@ -90,6 +90,44 @@ from ..sessions import sessions_names
     nargs=4,
     help="Background color (R G B A) to replace the removed background with",
 )
+@click.option(
+    "-t",
+    "--trim",
+    is_flag=True,
+    show_default=True,
+    help="crop transparent margins around the subject",
+)
+@click.option(
+    "--trim-padding",
+    default=0,
+    type=int,
+    show_default=True,
+    help="extra pixel padding kept around the subject when using --trim",
+)
+@click.option(
+    "-f",
+    "--format",
+    "output_format",
+    default="png",
+    type=click.Choice(["png", "webp", "jpg"], case_sensitive=False),
+    show_default=True,
+    help="output image format",
+)
+@click.option(
+    "-q",
+    "--quality",
+    "output_quality",
+    default=90,
+    type=click.IntRange(1, 100),
+    show_default=True,
+    help="compression quality for webp/jpg outputs (1-100)",
+)
+@click.option(
+    "--max-size",
+    default=None,
+    type=int,
+    help="resize output proportionally so the longest side is at most N pixels",
+)
 @click.option("-x", "--extras", type=str)
 @click.argument(
     "input", default=(None if sys.stdin.isatty() else "-"), type=click.File("rb")
@@ -124,7 +162,8 @@ def i_command(model: str, extras: str, input: IO, output: IO, **kwargs) -> None:
     if output is None:
         input_name = getattr(input, "name", "")
         if input_name and input_name != "<stdin>" and sys.stdout.isatty():
-            output = pathlib.Path(input_name).with_suffix(".out.png").open("wb")
+            ext = f".out.{kwargs.get('output_format', 'png').lower()}"
+            output = pathlib.Path(input_name).with_suffix(ext).open("wb")
         else:
             output = click.get_binary_stream("stdout")
 

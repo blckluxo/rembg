@@ -15,6 +15,43 @@
 
 <br/>
 
+## What's new in this fork (`blckluxo/rembg`)
+
+[![CI](https://github.com/blckluxo/rembg/actions/workflows/ci.yml/badge.svg)](https://github.com/blckluxo/rembg/actions/workflows/ci.yml)
+
+Enhanced fork of [`danielgatis/rembg`](https://github.com/danielgatis/rembg) focused on real-world photo and social-media workflows (especially iPhone `.HEIC` photos):
+
+| Feature | `upstream` | `blckluxo/rembg` |
+| --- | :---: | :---: |
+| Native `.HEIC` / `.HEIF` / `.AVIF` (`rembg[heif]`) | No | Yes |
+| Clear error when `pillow-heif` is missing | No | Yes |
+| Auto-crop transparent margins (`--trim`, `--trim-padding`) | No | Yes |
+| Direct `webp` / `jpg` / `png` export (`--format`, `--quality`) | No | Yes |
+| Proportional resize (`--max-size`) | No | Yes |
+| Preserve subfolders (`rembg p --recursive`) + summary | No | Yes |
+| Environment & cache diagnostics (`rembg doctor`) | No | Yes |
+
+### Quick install from this fork (with `uv`)
+
+```bash
+uv tool install --force --python 3.12 "git+https://github.com/blckluxo/rembg.git[cpu,cli,heif]"
+```
+
+### Quick examples
+
+```bash
+# Process an iPhone .HEIC directly, trim margins, resize, and export as WebP
+rembg i photo.HEIC cutout.webp --trim --trim-padding 16 --max-size 1080 --format webp --quality 85
+
+# Process a nested folder keeping structure and showing a summary
+rembg p ./input ./output --recursive --format webp --trim
+
+# Check Python, ONNX providers, HEIC support, and cached models
+rembg doctor
+```
+
+See [CHANGELOG.md](CHANGELOG.md) for full details.
+
 <p align="center">
     <a href="https://trendshift.io/repositories/2846" target="_blank">
         <img src="https://trendshift.io/api/badge/repositories/2846" alt="danielgatis%2Frembg | Trendshift" style="width: 250px; height: 55px;" width="250" height="55"/>

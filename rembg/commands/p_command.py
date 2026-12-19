@@ -207,6 +207,52 @@ def _confirm_usage_cost(
     nargs=4,
     help="Background color (R G B A) to replace the removed background with",
 )
+@click.option(
+    "-t",
+    "--trim",
+    is_flag=True,
+    show_default=True,
+    help="crop transparent margins around the subject",
+)
+@click.option(
+    "--trim-padding",
+    default=0,
+    type=int,
+    show_default=True,
+    help="extra pixel padding kept around the subject when using --trim",
+)
+@click.option(
+    "-f",
+    "--format",
+    "output_format",
+    default="png",
+    type=click.Choice(["png", "webp", "jpg"], case_sensitive=False),
+    show_default=True,
+    help="output image format",
+)
+@click.option(
+    "-q",
+    "--quality",
+    "output_quality",
+    default=90,
+    type=click.IntRange(1, 100),
+    show_default=True,
+    help="compression quality for webp/jpg outputs (1-100)",
+)
+@click.option(
+    "--max-size",
+    default=None,
+    type=int,
+    help="resize output proportionally so the longest side is at most N pixels",
+)
+@click.option(
+    "-r",
+    "--recursive",
+    default=False,
+    is_flag=True,
+    show_default=True,
+    help="preserve input subfolder structure in output directory",
+)
 @click.option("-x", "--extras", type=str)
 @click.argument(
     "input",
@@ -236,6 +282,7 @@ def p_command(
     watch: bool,
     delete_input: bool,
     accept_usage_cost: bool,
+    recursive: bool,
     **kwargs,
 ) -> None:
     """
@@ -267,13 +314,24 @@ def p_command(
             raise click.BadParameter("extras must be a valid JSON string")
 
     session = new_session(model, **kwargs)
+    out_ext = f".{str(kwargs.get('output_format', 'png')).lower()}"
+    stats = {"processed": 0, "skipped": 0, "errors": 0}
 
     def process(each_input: pathlib.Path) -> None:
         try:
             if not _is_image(each_input):
+                stats["skipped"] += 1
                 return
 
-            each_output = (output / each_input.name).with_suffix(".png")
+            if recursive:
+                try:
+                    rel_path = each_input.relative_to(input)
+                except ValueError:
+                    rel_path = pathlib.Path(each_input.name)
+                each_output = (output / rel_path).with_suffix(out_ext)
+            else:
+                each_output = (output / each_input.name).with_suffix(out_ext)
+
             each_output.parents[0].mkdir(parents=True, exist_ok=True)
 
             if not each_output.exists():
@@ -283,6 +341,7 @@ def p_command(
                         remove(each_input.read_bytes(), session=session, **kwargs),
                     )
                 )
+                stats["processed"] += 1
 
                 if watch:
                     print(
@@ -291,16 +350,19 @@ def p_command(
 
                 if delete_input:
                     each_input.unlink()
-            elif delete_input:
-                # The output was written by an earlier run or by another input
-                # with the same name (in another subfolder, or with another
-                # extension). This input was not processed, so keep it.
-                print(
-                    f"skipped: {each_input.absolute()} -> {each_output.absolute()} "
-                    "already exists, input kept"
-                )
+            else:
+                stats["skipped"] += 1
+                if delete_input:
+                    # The output was written by an earlier run or by another input
+                    # with the same name (in another subfolder, or with another
+                    # extension). This input was not processed, so keep it.
+                    print(
+                        f"skipped: {each_input.absolute()} -> {each_output.absolute()} "
+                        "already exists, input kept"
+                    )
 
         except Exception as e:
+            stats["errors"] += 1
             print(e)
 
     inputs = list(input.glob("**/*"))
@@ -308,11 +370,21 @@ def p_command(
     if sessions[model].has_usage_cost():
         _confirm_usage_cost(model, inputs, output, watch, accept_usage_cost)
 
+    start_time = time.perf_counter()
     inputs_tqdm = inputs if watch else tqdm(inputs)
 
     for each_input in inputs_tqdm:
         if not each_input.is_dir():
             process(each_input)
+
+    if not watch:
+        elapsed = time.perf_counter() - start_time
+        click.echo(
+            f"Done. Processed: {stats['processed']} | "
+            f"Skipped: {stats['skipped']} | "
+            f"Errors: {stats['errors']} | "
+            f"Time: {elapsed:.1f}s"
+        )
 
     if watch:
         should_watch = True

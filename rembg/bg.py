@@ -50,6 +50,66 @@ class ReturnType(Enum):
     NDARRAY = 2
 
 
+def trim_transparent(img: PILImage, padding: int = 0) -> PILImage:
+    """Crop transparent margins around the subject using its alpha bounding box."""
+    if img.mode not in ("RGBA", "LA", "PA"):
+        return img
+
+    alpha = img.convert("RGBA").getchannel("A")
+    bbox = alpha.getbbox()
+    if bbox is None:
+        return img
+
+    left, top, right, bottom = bbox
+    pad = max(0, padding)
+    width, height = img.size
+    left = max(0, left - pad)
+    top = max(0, top - pad)
+    right = min(width, right + pad)
+    bottom = min(height, bottom + pad)
+    return img.crop((left, top, right, bottom))
+
+
+def resize_max_size(img: PILImage, max_size: int) -> PILImage:
+    """Downscale `img` proportionally so its longest side is at most `max_size`."""
+    if max_size <= 0:
+        return img
+    width, height = img.size
+    longest = max(width, height)
+    if longest <= max_size:
+        return img
+    scale = max_size / float(longest)
+    new_size = (max(1, round(width * scale)), max(1, round(height * scale)))
+    return img.resize(new_size, Image.Resampling.LANCZOS)
+
+
+def encode_image(
+    img: PILImage, output_format: str = "png", quality: int = 90
+) -> bytes:
+    """Encode a PIL image to PNG, WebP, or JPEG bytes."""
+    fmt = output_format.lower().lstrip(".")
+    clamped_quality = max(1, min(100, quality))
+    bio = io.BytesIO()
+
+    if fmt == "webp":
+        img.save(bio, "WEBP", quality=clamped_quality)
+    elif fmt in ("jpg", "jpeg"):
+        if img.mode in ("RGBA", "LA", "PA"):
+            bg = Image.new("RGB", img.size, (255, 255, 255))
+            rgba = img.convert("RGBA")
+            bg.paste(rgba, mask=rgba.getchannel("A"))
+            bg.save(bio, "JPEG", quality=clamped_quality, optimize=True)
+        else:
+            img.convert("RGB").save(
+                bio, "JPEG", quality=clamped_quality, optimize=True
+            )
+    else:
+        img.save(bio, "PNG")
+
+    bio.seek(0)
+    return bio.read()
+
+
 def alpha_matting_cutout(
     img: PILImage,
     mask: PILImage,
@@ -349,6 +409,11 @@ def remove(
         return_type = ReturnType.BYTES
 
     putalpha = kwargs.pop("putalpha", False)
+    trim = bool(kwargs.pop("trim", False))
+    trim_padding = int(kwargs.pop("trim_padding", 0) or 0)
+    max_size = kwargs.pop("max_size", None)
+    output_format = str(kwargs.pop("output_format", "png") or "png").lower()
+    output_quality = int(kwargs.pop("output_quality", 90) or 90)
 
     # Read before the orientation fix, which may return a copy without it.
     source_format = img.format
@@ -432,14 +497,16 @@ def remove(
     if bgcolor is not None and not only_mask:
         cutout = apply_background_color(cutout, bgcolor)
 
+    if trim and not only_mask:
+        cutout = trim_transparent(cutout, padding=trim_padding)
+
+    if max_size is not None and max_size > 0:
+        cutout = resize_max_size(cutout, int(max_size))
+
     if ReturnType.PILLOW == return_type:
         return cutout
 
     if ReturnType.NDARRAY == return_type:
         return np.asarray(cutout)
 
-    bio = io.BytesIO()
-    cutout.save(bio, "PNG")
-    bio.seek(0)
-
-    return bio.read()
+    return encode_image(cutout, output_format=output_format, quality=output_quality)
